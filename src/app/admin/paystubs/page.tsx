@@ -72,7 +72,7 @@ export default async function PayStubsPage({ searchParams }: { searchParams: Pro
       <div>
         <h1 className="text-xl font-extrabold tracking-tight">Pay Stubs</h1>
         <p className="text-sm text-ink-2 mt-0.5">
-          1099 contractor pay statements for each Mon–Sun work week, built from the production sheets and the time clock.
+          1099 contractor pay statements for each Mon–Sun work week, built from the production sheets and the time clock. A clocked-in day under 8 hours is paid as 8.
         </p>
       </div>
       <PayStubsView

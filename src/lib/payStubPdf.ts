@@ -140,6 +140,19 @@ export async function downloadPayStubsPdf(stubs: PayStub[]): Promise<void> {
           l.rate !== null ? currency(l.rate) : "—",
           l.amount !== null ? currency(l.amount) : "—",
         ];
+        // The minimum-hours top-up for a short day: label spans date + truck.
+        if (l.guarantee) {
+          return [
+            {
+              content: `8-hour minimum — ${fmtDate(l.date)} (${l.note ?? ""})`,
+              colSpan: 2,
+              styles: { fontStyle: "italic" as const },
+            },
+            `+${l.hours.toLocaleString("en-US")}`,
+            tail[1],
+            tail[2],
+          ];
+        }
         // A manual adjustment has no date/truck — its label spans both.
         if (l.adjustmentId) {
           return [

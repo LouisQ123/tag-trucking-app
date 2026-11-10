@@ -30,6 +30,12 @@ export interface PayAdjustment {
   note: string | null;
 }
 
+// Every driver is guaranteed this many paid hours for a day they clocked in
+// and out: a shorter clocked day is topped up to it with its own line on the
+// stub. This is only for the time clock — production sheets are paid exactly
+// as entered.
+export const MIN_PAID_HOURS = 8;
+
 // A finished clock-in/clock-out shift from the time clock.
 export interface PayStubPunch {
   driver_name: string;
@@ -44,6 +50,8 @@ export interface PayStubLine {
   adjustmentId: string | null;
   // A flat-dollar adjustment: no hours or rate, just the amount.
   dollarOnly: boolean;
+  // The top-up that brings a short day (under MIN_PAID_HOURS) to the minimum.
+  guarantee: boolean;
   // Set for a time clock shift (the company they worked for that day).
   company: string | null;
   note: string | null;
@@ -210,6 +218,7 @@ export function buildPayStubs(
       .map((s) => ({
         adjustmentId: null,
         dollarOnly: false,
+        guarantee: false,
         company: null,
         note: null,
         date: s.date,
@@ -223,6 +232,7 @@ export function buildPayStubs(
         return {
           adjustmentId: a.id,
           dollarOnly: true,
+          guarantee: false,
           company: null,
           note: a.note,
           date: weekEnd,
@@ -236,6 +246,7 @@ export function buildPayStubs(
       return {
         adjustmentId: a.id,
         dollarOnly: false,
+        guarantee: false,
         company: null,
         note: a.note,
         date: weekEnd,
@@ -252,6 +263,7 @@ export function buildPayStubs(
         return {
           adjustmentId: null,
           dollarOnly: false,
+          guarantee: false,
           company: p.company,
           note: null,
           date: p.work_date,
@@ -261,7 +273,47 @@ export function buildPayStubs(
           amount: rate !== null ? round2(p.hours * rate) : null,
         };
       });
-    const lines = [...sheetLines, ...clockLines, ...adjLines];
+
+    // Minimum-hours guarantee, worked out per day for clocked shifts only: all
+    // of a driver's clock shifts on the same day count together, and a day
+    // under MIN_PAID_HOURS is topped up with its own line. (usablePunches
+    // already leaves out any day that has a production sheet, and those
+    // sheets are never topped up.)
+    const dayWorked = new Map<string, { worked: number; rate: number | null }>();
+    for (const p of usablePunches) {
+      if (p.hours <= 0) continue;
+      const e = dayWorked.get(p.work_date) ?? { worked: 0, rate: null };
+      e.worked += p.hours;
+      e.rate = e.rate ?? punchRate(p.work_date);
+      dayWorked.set(p.work_date, e);
+    }
+    const topUps = [...dayWorked.entries()]
+      .filter(([, v]) => v.worked < MIN_PAID_HOURS)
+      .map(([date, v]) => ({
+        date,
+        worked: round2(v.worked),
+        hours: round2(MIN_PAID_HOURS - v.worked),
+        rate: v.rate,
+      }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const topUpAmount = (t: { hours: number; rate: number | null }) =>
+      t.rate !== null ? round2(t.hours * t.rate) : null;
+
+    const guaranteeLines: PayStubLine[] = topUps
+      .filter((t) => t.date >= weekStart && t.date <= weekEnd)
+      .map((t) => ({
+        adjustmentId: null,
+        dollarOnly: false,
+        guarantee: true,
+        company: null,
+        note: `worked ${t.worked} hrs`,
+        date: t.date,
+        truck: null,
+        hours: t.hours,
+        rate: t.rate,
+        amount: topUpAmount(t),
+      }));
+    const lines = [...sheetLines, ...clockLines, ...guaranteeLines, ...adjLines];
 
     // Year-to-date: calendar year of the pay period's end (when it's paid).
     const ytdSheets = driverSheets.filter((s) => s.date.slice(0, 4) === year);
@@ -279,10 +331,13 @@ export function buildPayStubs(
       return acc + (rate !== null ? round2(p.hours * rate) : 0);
     }, 0);
 
+    const ytdTopUps = topUps.filter((t) => t.date.slice(0, 4) === year);
+
     const ytdSheetsGross = round2(
       ytdSheets.reduce((acc, s) => acc + (sheetAmount(s) ?? 0), 0) +
         ytdAdjAmounts.reduce((acc, n) => acc + n, 0) +
-        ytdPunchAmount
+        ytdPunchAmount +
+        ytdTopUps.reduce((acc, t) => acc + (topUpAmount(t) ?? 0), 0)
     );
     const priorPayments = priors[key] ?? 0;
 
@@ -300,7 +355,8 @@ export function buildPayStubs(
       ytdHours: round2(
         ytdSheets.reduce((acc, s) => acc + (s.hours ?? 0), 0) +
           ytdAdjs.reduce((acc, a) => acc + (a.hours ?? 0), 0) +
-          ytdPunches.reduce((acc, p) => acc + p.hours, 0)
+          ytdPunches.reduce((acc, p) => acc + p.hours, 0) +
+          ytdTopUps.reduce((acc, t) => acc + t.hours, 0)
       ),
       ytdSheetsGross,
       priorPayments,
