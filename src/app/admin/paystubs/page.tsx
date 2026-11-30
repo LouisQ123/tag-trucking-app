@@ -31,7 +31,7 @@ export default async function PayStubsPage({ searchParams }: { searchParams: Pro
       .lte("week_start", weekStart),
     supabase
       .from("time_punches")
-      .select("driver_name, work_date, clock_in, clock_out, truck_number, company")
+      .select("driver_name, work_date, clock_in, clock_out, truck_number, company, guaranteed_hours")
       .not("clock_out", "is", null)
       .gte("work_date", from)
       .lte("work_date", weekEnd),
@@ -44,6 +44,7 @@ export default async function PayStubsPage({ searchParams }: { searchParams: Pro
       clock_out: string;
       truck_number: string | null;
       company: string | null;
+      guaranteed_hours: number | null;
     }[]
   ).map((p) => ({
     driver_name: p.driver_name,
@@ -51,6 +52,7 @@ export default async function PayStubsPage({ searchParams }: { searchParams: Pro
     hours: Math.round(((new Date(p.clock_out).getTime() - new Date(p.clock_in).getTime()) / 3600000) * 100) / 100,
     truck: p.truck_number,
     company: p.company,
+    guaranteed: p.guaranteed_hours === null ? null : Number(p.guaranteed_hours),
   }));
   const adjustments: PayAdjustment[] = ((adjRows ?? []) as PayAdjustment[]).map((a) => ({
     ...a,
@@ -72,7 +74,7 @@ export default async function PayStubsPage({ searchParams }: { searchParams: Pro
       <div>
         <h1 className="text-xl font-extrabold tracking-tight">Pay Stubs</h1>
         <p className="text-sm text-ink-2 mt-0.5">
-          1099 contractor pay statements for each Mon–Sun work week, built from the production sheets and the time clock. A clocked-in day under 8 hours is paid as 8.
+          1099 contractor pay statements for each Mon–Sun work week, built from the production sheets and the time clock. A clocked-in day under 8 hours (or under the hours a job guaranteed) is paid as the higher number.
         </p>
       </div>
       <PayStubsView

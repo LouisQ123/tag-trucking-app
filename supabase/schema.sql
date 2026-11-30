@@ -685,6 +685,10 @@ create unique index if not exists time_punches_one_open_idx
 -- ticket number(s) for the day, both typed by the driver.
 alter table public.time_punches add column if not exists job text;
 alter table public.time_punches add column if not exists ticket_number text;
+-- Some jobs guarantee a set number of hours. The driver says so at clock-out
+-- and a shorter shift is paid as this many hours.
+alter table public.time_punches add column if not exists guaranteed_hours numeric(5, 2)
+  check (guaranteed_hours is null or (guaranteed_hours > 0 and guaranteed_hours <= 24));
 
 create index if not exists time_punches_work_date_idx on public.time_punches (work_date);
 

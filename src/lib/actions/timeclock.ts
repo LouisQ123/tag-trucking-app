@@ -45,6 +45,16 @@ export interface PunchInput {
   company: string;
   job: string;
   ticketNumber: string;
+  // Hours the job guaranteed for this shift; blank = none.
+  guaranteedHours: string;
+}
+
+function parseGuaranteed(v: string): { value: number | null } | { error: string } {
+  const t = v.trim();
+  if (!t) return { value: null };
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0 || n > 24) return { error: "Guaranteed hours must be a number between 0 and 24." };
+  return { value: Math.round(n * 100) / 100 };
 }
 
 // Out earlier than in means the shift ran past midnight.
@@ -63,11 +73,14 @@ export async function updatePunch(id: string, input: PunchInput): Promise<Result
   await requireAdmin();
   const times = instants(input);
   if ("error" in times) return times;
+  const guaranteed = parseGuaranteed(input.guaranteedHours);
+  if ("error" in guaranteed) return guaranteed;
 
   const supabase = await createClient();
   const { error } = await supabase
     .from("time_punches")
     .update({
+      guaranteed_hours: guaranteed.value,
       work_date: easternDateOf(times.clockIn),
       clock_in: times.clockIn.toISOString(),
       clock_out: times.clockOut ? times.clockOut.toISOString() : null,
@@ -101,6 +114,8 @@ export async function addPunch(driverId: string, input: PunchInput): Promise<Res
   await requireAdmin();
   const times = instants(input);
   if ("error" in times) return times;
+  const guaranteed = parseGuaranteed(input.guaranteedHours);
+  if ("error" in guaranteed) return guaranteed;
 
   const supabase = await createClient();
   const { data: driver } = await supabase.from("drivers").select("id, full_name").eq("id", driverId).maybeSingle();
@@ -116,6 +131,7 @@ export async function addPunch(driverId: string, input: PunchInput): Promise<Res
     company: input.company.trim() || null,
     job: input.job.trim() || null,
     ticket_number: input.ticketNumber.trim() || null,
+    guaranteed_hours: guaranteed.value,
     edited: true,
   });
   if (error) {

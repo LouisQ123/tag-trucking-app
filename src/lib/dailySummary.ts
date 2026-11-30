@@ -8,6 +8,7 @@ export interface SummaryPunch {
   company: string | null;
   job: string | null;
   ticket_number: string | null;
+  guaranteed_hours?: number | null;
 }
 
 const TZ = "America/New_York";
@@ -63,7 +64,7 @@ export function buildDailySummary(dateISO: string, punches: SummaryPunch[]): Dai
       const where = [line(p.truck_number), line(p.company), line(p.job)].filter(Boolean).join(" · ");
       text.push(
         `   ${time(p.clock_in)} – ${p.clock_out ? time(p.clock_out) : "no clock-out"}` +
-          `${h !== null ? ` (${h} hrs)` : ""}${where ? `  ${where}` : ""}${p.ticket_number ? `  ticket ${line(p.ticket_number)}` : ""}`
+          `${h !== null ? ` (${h} hrs)` : ""}${where ? `  ${where}` : ""}${p.ticket_number ? `  ticket ${line(p.ticket_number)}` : ""}${p.guaranteed_hours ? `  GUARANTEED ${Number(p.guaranteed_hours)} hrs` : ""}`
       );
     }
     text.push("");
@@ -81,7 +82,7 @@ export function buildDailySummary(dateISO: string, punches: SummaryPunch[]): Dai
           <td style="padding:6px 10px;border-top:1px solid #ddd;text-align:right">${h !== null ? h : "—"}</td>
           <td style="padding:6px 10px;border-top:1px solid #ddd">${esc(line(p.truck_number))}</td>
           <td style="padding:6px 10px;border-top:1px solid #ddd">${esc([line(p.company), line(p.job)].filter(Boolean).join(" / "))}</td>
-          <td style="padding:6px 10px;border-top:1px solid #ddd">${esc(line(p.ticket_number))}</td>
+          <td style="padding:6px 10px;border-top:1px solid #ddd">${esc(line(p.ticket_number))}${p.guaranteed_hours ? `<br><span style="color:#4b1a3d;font-weight:700">guaranteed ${Number(p.guaranteed_hours)} hrs</span>` : ""}</td>
         </tr>`;
       })
     )

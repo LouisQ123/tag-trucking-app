@@ -49,6 +49,10 @@ export default function ClockForm({ names }: { names: { id: string; name: string
   const [company, setCompany] = useState("");
   const [job, setJob] = useState("");
   const [ticket, setTicket] = useState("");
+  // The pop-up shown when they tap Clock Out: did this shift guarantee hours?
+  const [askGuarantee, setAskGuarantee] = useState(false);
+  const [guaranteeChoice, setGuaranteeChoice] = useState<"no" | "yes" | null>(null);
+  const [guaranteedHours, setGuaranteedHours] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -61,6 +65,9 @@ export default function ClockForm({ names }: { names: { id: string; name: string
     setCompany("");
     setJob("");
     setTicket("");
+    setAskGuarantee(false);
+    setGuaranteeChoice(null);
+    setGuaranteedHours("");
     setError(null);
     setMessage(msg);
   }
@@ -98,22 +105,31 @@ export default function ClockForm({ names }: { names: { id: string; name: string
     reset(`Clocked in at ${fmtTime(result.state.open?.clockIn ?? new Date().toISOString())}. Have a safe day!`);
   }
 
+  const guaranteedNumber = Number(guaranteedHours);
+  const guaranteeValid = Number.isFinite(guaranteedNumber) && guaranteedNumber > 0 && guaranteedNumber <= 16;
+
   async function doClockOut() {
     setBusy(true);
     setError(null);
     const pos = await getPosition();
     if ("error" in pos) {
       setBusy(false);
+      setAskGuarantee(false);
       setError(pos.error);
       return;
     }
-    const result = await clockOut(driverId, pin, ticket, pos);
+    const result = await clockOut(driverId, pin, ticket, guaranteeChoice === "yes" ? guaranteedNumber : null, pos);
     setBusy(false);
     if ("error" in result) {
+      setAskGuarantee(false);
       setError(result.error);
       return;
     }
-    reset(`Clocked out. You worked ${result.hours} hours.`);
+    const paidAsGuaranteed = result.guaranteedHours !== null && result.guaranteedHours > result.hours;
+    reset(
+      `Clocked out. You worked ${result.hours} hours.` +
+        (paidAsGuaranteed ? ` This shift is paid as the guaranteed ${result.guaranteedHours} hours.` : "")
+    );
   }
 
   // The shared app input style — it also restyles <select> so the name and
@@ -206,11 +222,15 @@ export default function ClockForm({ names }: { names: { id: string; name: string
           </div>
           <button
             type="button"
-            onClick={doClockOut}
+            onClick={() => {
+              setGuaranteeChoice(null);
+              setGuaranteedHours("");
+              setAskGuarantee(true);
+            }}
             disabled={busy || !ticket.trim()}
             className="rounded-md bg-critical text-white font-bold text-sm py-3 disabled:opacity-60"
           >
-            {busy ? "Checking location…" : "Clock Out"}
+            Clock Out
           </button>
           <button type="button" onClick={() => reset(null)} className="text-xs font-bold text-ink-2 hover:text-ink">
             Cancel
@@ -270,6 +290,71 @@ export default function ClockForm({ names }: { names: { id: string; name: string
             Cancel
           </button>
         </>
+      )}
+      {askGuarantee && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="guarantee-title"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-5 flex flex-col gap-4 shadow-xl">
+            <p id="guarantee-title" className="font-extrabold text-base leading-snug">
+              Did this shift guarantee a certain number of hours?
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {(["no", "yes"] as const).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setGuaranteeChoice(c)}
+                  className={`rounded-md border py-2.5 text-sm font-bold ${
+                    guaranteeChoice === c
+                      ? "bg-accent text-accent-ink border-accent"
+                      : "border-border text-ink-2 hover:text-ink"
+                  }`}
+                >
+                  {c === "yes" ? "Yes" : "No"}
+                </button>
+              ))}
+            </div>
+            {guaranteeChoice === "yes" && (
+              <div className="flex flex-col gap-1.5">
+                <label className={labelClass} htmlFor="clock-guaranteed">
+                  How many hours were guaranteed?
+                </label>
+                <input
+                  id="clock-guaranteed"
+                  value={guaranteedHours}
+                  onChange={(e) => setGuaranteedHours(e.target.value.replace(/[^0-9.]/g, "").slice(0, 5))}
+                  inputMode="decimal"
+                  placeholder="e.g. 10"
+                  className={inputClass}
+                  autoFocus
+                />
+                <p className="text-[11px] text-muted">
+                  If you worked fewer hours than this, you&apos;re paid for the guaranteed hours.
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={doClockOut}
+              disabled={busy || guaranteeChoice === null || (guaranteeChoice === "yes" && !guaranteeValid)}
+              className="rounded-md bg-critical text-white font-bold text-sm py-3 disabled:opacity-60"
+            >
+              {busy ? "Checking location…" : "Clock Out"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAskGuarantee(false)}
+              disabled={busy}
+              className="text-xs font-bold text-ink-2 hover:text-ink disabled:opacity-50"
+            >
+              Go back
+            </button>
+          </div>
+        </div>
       )}
       <p className="text-[11px] text-muted text-center leading-relaxed">
         You can only clock in and out at the yard, {YARD.address}. Your phone will ask to share its location.

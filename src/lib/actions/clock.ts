@@ -190,13 +190,16 @@ export async function clockIn(
   return { state: await loadState(auth.driver) };
 }
 
-// The ticket number is entered here, at clock-out, and is required.
+// The ticket number is entered here, at clock-out, and is required. The driver
+// also says whether this job guaranteed a set number of hours (null = no); a
+// shorter shift is then paid as the guaranteed hours (see payStubs.ts).
 export async function clockOut(
   driverId: string,
   pin: string,
   ticketNumber: string,
+  guaranteedHours: number | null,
   loc: Position | null
-): Promise<{ error: string } | { state: ClockState; hours: number }> {
+): Promise<{ error: string } | { state: ClockState; hours: number; guaranteedHours: number | null }> {
   const auth = await authenticate(driverId, pin);
   if ("error" in auth) return auth;
   const blocked = locationGate(auth.driver, loc);
@@ -216,13 +219,25 @@ export async function clockOut(
   if (ticketValue.length > 60) return { error: "That ticket number is too long." };
   if (!ticketValue && !punch.ticket_number) return { error: "Enter your ticket number." };
 
+  let guaranteed: number | null = null;
+  if (guaranteedHours !== null) {
+    if (!Number.isFinite(guaranteedHours) || guaranteedHours <= 0 || guaranteedHours > 16) {
+      return { error: "Enter the guaranteed hours as a number between 0 and 16." };
+    }
+    guaranteed = Math.round(guaranteedHours * 100) / 100;
+  }
+
   const now = new Date();
   const { error } = await supabase
     .from("time_punches")
-    .update(ticketValue ? { clock_out: now.toISOString(), ticket_number: ticketValue } : { clock_out: now.toISOString() })
+    .update({
+      clock_out: now.toISOString(),
+      guaranteed_hours: guaranteed,
+      ...(ticketValue ? { ticket_number: ticketValue } : {}),
+    })
     .eq("id", punch.id);
   if (error) return { error: "Couldn't clock you out. Try again." };
 
   const hours = Math.round(((now.getTime() - new Date(punch.clock_in).getTime()) / 3600000) * 100) / 100;
-  return { state: await loadState(auth.driver), hours };
+  return { state: await loadState(auth.driver), hours, guaranteedHours: guaranteed };
 }

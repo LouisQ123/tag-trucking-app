@@ -144,7 +144,7 @@ export async function downloadPayStubsPdf(stubs: PayStub[]): Promise<void> {
         if (l.guarantee) {
           return [
             {
-              content: `8-hour minimum — ${fmtDate(l.date)} (${l.note ?? ""})`,
+              content: `${fmtDate(l.date)} — ${l.note ?? "Minimum hours"}`,
               colSpan: 2,
               styles: { fontStyle: "italic" as const },
             },

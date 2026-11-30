@@ -10,7 +10,7 @@ export async function sendDailySummaryFor(
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("time_punches")
-    .select("driver_name, clock_in, clock_out, truck_number, company, job, ticket_number")
+    .select("driver_name, clock_in, clock_out, truck_number, company, job, ticket_number, guaranteed_hours")
     .eq("work_date", dateISO);
   if (error) return { sent: false, error: error.message };
 

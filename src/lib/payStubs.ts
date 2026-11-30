@@ -32,8 +32,9 @@ export interface PayAdjustment {
 
 // Every driver is guaranteed this many paid hours for a day they clocked in
 // and out: a shorter clocked day is topped up to it with its own line on the
-// stub. This is only for the time clock — production sheets are paid exactly
-// as entered.
+// stub. A job can guarantee more (the driver enters it at clock-out), and the
+// larger of the two applies. This is only for the time clock — production
+// sheets are paid exactly as entered.
 export const MIN_PAID_HOURS = 8;
 
 // A finished clock-in/clock-out shift from the time clock.
@@ -43,6 +44,8 @@ export interface PayStubPunch {
   hours: number;
   truck: string | null;
   company: string | null;
+  // Hours the job guaranteed for that shift, as the driver reported at clock-out.
+  guaranteed: number | null;
 }
 
 export interface PayStubLine {
@@ -279,22 +282,28 @@ export function buildPayStubs(
     // under MIN_PAID_HOURS is topped up with its own line. (usablePunches
     // already leaves out any day that has a production sheet, and those
     // sheets are never topped up.)
-    const dayWorked = new Map<string, { worked: number; rate: number | null }>();
+    const dayWorked = new Map<string, { worked: number; rate: number | null; guaranteed: number }>();
     for (const p of usablePunches) {
-      if (p.hours <= 0) continue;
-      const e = dayWorked.get(p.work_date) ?? { worked: 0, rate: null };
-      e.worked += p.hours;
+      if (p.hours <= 0 && !p.guaranteed) continue;
+      const e = dayWorked.get(p.work_date) ?? { worked: 0, rate: null, guaranteed: 0 };
+      e.worked += Math.max(p.hours, 0);
+      e.guaranteed = Math.max(e.guaranteed, p.guaranteed ?? 0);
       e.rate = e.rate ?? punchRate(p.work_date);
       dayWorked.set(p.work_date, e);
     }
     const topUps = [...dayWorked.entries()]
-      .filter(([, v]) => v.worked < MIN_PAID_HOURS)
-      .map(([date, v]) => ({
-        date,
-        worked: round2(v.worked),
-        hours: round2(MIN_PAID_HOURS - v.worked),
-        rate: v.rate,
-      }))
+      .map(([date, v]) => {
+        const target = Math.max(MIN_PAID_HOURS, v.guaranteed);
+        const jobGuarantee = v.guaranteed > MIN_PAID_HOURS;
+        return {
+          date,
+          worked: round2(v.worked),
+          hours: round2(target - v.worked),
+          rate: v.rate,
+          label: `${jobGuarantee ? `Job guarantee of ${round2(v.guaranteed)} hrs` : `${MIN_PAID_HOURS}-hour minimum`} (worked ${round2(v.worked)} hrs)`,
+        };
+      })
+      .filter((t) => t.hours > 0)
       .sort((a, b) => a.date.localeCompare(b.date));
     const topUpAmount = (t: { hours: number; rate: number | null }) =>
       t.rate !== null ? round2(t.hours * t.rate) : null;
@@ -306,7 +315,7 @@ export function buildPayStubs(
         dollarOnly: false,
         guarantee: true,
         company: null,
-        note: `worked ${t.worked} hrs`,
+        note: t.label,
         date: t.date,
         truck: null,
         hours: t.hours,
